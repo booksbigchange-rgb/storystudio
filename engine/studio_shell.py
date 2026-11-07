@@ -9,6 +9,7 @@ import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+import recovery
 import runtime
 from studio_hub import ROOT, project_kind
 
@@ -100,6 +101,8 @@ class StudioShell:
         root.protocol('WM_DELETE_WINDOW', self.close_all)
         self.status = tk.StringVar()
         ttk.Label(side, textvariable=self.status, wraplength=190, foreground='#a02535').pack(side='bottom', anchor='w')
+        self.recovery = None
+        root.after(300, self.offer_recovery)
 
     # --- tabs ------------------------------------------------------------------------------------------
     def current(self):
@@ -162,6 +165,50 @@ class StudioShell:
         self.notebook.select(host)
         return host
 
+    # --- crash recovery ------------------------------------------------------------------------------
+    def offer_recovery(self):
+        entries = recovery.pending()
+        if entries and self.recovery is None:
+            self.recovery = RecoveryDialog(self, entries)
+        return self.recovery
+
+    def restore(self, entry):
+        """Open a journal's document in a new tab, marked unsaved. The original project file is not touched."""
+        kind, document, project = entry['kind'], entry['document'], entry['project']
+        if kind == 'documentary':
+            # The documentary editor loads from a file: give it a private copy in the recovery folder.
+            import json
+            from project import validate_document
+            staged = recovery.folder()/('.restore-'+Path(entry['path']).stem+'.json')
+            staged.write_text(json.dumps(validate_document(document)), encoding='utf-8')
+            try:
+                host = self.open('documentary', None)
+                host.app.load_from(staged)
+            finally:
+                staged.unlink(missing_ok=True)
+            host.app.project_path = Path(project) if project else None
+            host.app.dirty = True
+            host.app.refresh()
+        elif kind == 'mixed':
+            import mixed_project
+            checked = mixed_project.validate(document)
+            host = self.open('mixed', None)
+            app = host.app
+            app.doc, app.path, app.dirty = checked, (Path(project) if project else None), True
+            app.format.set(checked['format'])
+            app.refresh()
+        else:
+            import cartoon_project
+            checked = cartoon_project.validate(document)
+            host = self.open('cartoon', None)
+            host.document, host.project_path, host.dirty = checked, (Path(project) if project else None), True
+            host.refresh(0)
+        when = recovery.describe(entry).split(' · ')[0]
+        host.app.status.set(f'Recovered unsaved work from {when}. Save to keep it; the project file on disk is unchanged.')
+        self.retitle(host, '⟲ '+(Path(project).stem if project else LABELS[kind]))
+        recovery.discard(entry)                 # the new tab keeps its own journal from now on
+        return host
+
     def open_project(self):
         path = filedialog.askopenfilename(parent=self.root, initialdir=ROOT/'projects', filetypes=[('StoryStudio projects', '*.json')])
         if path:
@@ -197,6 +244,68 @@ class StudioShell:
             self.root.after(100, lambda: self._finish_close(waited+1))    # character tabs stop their workers first
         else:
             self.status.set('Some tabs are still open (unsaved work kept or an export is running).')
+
+
+class RecoveryDialog:
+    """Lists work left unsaved by a crash; recover it into tabs or discard it."""
+    def __init__(self, shell, entries):
+        self.shell, self.entries = shell, entries
+        self.window = tk.Toplevel(shell.root)
+        self.window.title('Recover unsaved work')
+        self.window.geometry('640x380')
+        self.window.transient(shell.root)
+        body = ttk.Frame(self.window, padding=16)
+        body.pack(fill='both', expand=True)
+        ttk.Label(body, wraplength=600, text='StoryStudio closed unexpectedly last time. This unsaved work was kept. '
+                  'Recover opens it in a tab, marked unsaved, without changing your project files. Discard deletes the kept copy.').pack(anchor='w')
+        self.items = tk.Listbox(body, selectmode='extended', exportselection=False, height=8)
+        self.items.pack(fill='both', expand=True, pady=10)
+        self.message = tk.StringVar()
+        ttk.Label(body, textvariable=self.message, foreground='#a02535', wraplength=600).pack(anchor='w')
+        row = ttk.Frame(body)
+        row.pack(fill='x', pady=(8, 0))
+        self.buttons = {}
+        for label, action in [('Recover selected', self.recover), ('Discard selected', self.discard), ('Decide later', self.close)]:
+            self.buttons[label] = ttk.Button(row, text=label, command=action)
+            self.buttons[label].pack(side='left' if label != 'Decide later' else 'right', padx=3)
+        self.window.protocol('WM_DELETE_WINDOW', self.close)
+        self.refresh()
+        self.items.selection_set(0, 'end')
+
+    def refresh(self):
+        self.items.delete(0, 'end')
+        for entry in self.entries:
+            self.items.insert('end', recovery.describe(entry))
+
+    def chosen(self):
+        return [self.entries[i] for i in self.items.curselection()]
+
+    def recover(self):
+        failed = []
+        for entry in self.chosen():
+            try:
+                self.shell.restore(entry)
+                self.entries.remove(entry)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                failed.append(f'{recovery.describe(entry)}: {exc}')
+        self.after_change(failed)
+
+    def discard(self):
+        for entry in self.chosen():
+            if messagebox.askyesno('Discard unsaved work', 'Delete the kept copy of\n'+recovery.describe(entry)+'?', parent=self.window):
+                recovery.discard(entry)
+                self.entries.remove(entry)
+        self.after_change([])
+
+    def after_change(self, failed):
+        self.refresh()
+        self.message.set('Could not recover: '+'; '.join(failed) if failed else '')
+        if not self.entries:
+            self.close()
+
+    def close(self):
+        self.shell.recovery = None
+        self.window.destroy()
 
 
 def main(smoke=False):

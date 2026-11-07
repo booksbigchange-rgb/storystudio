@@ -25,6 +25,7 @@ If your studio uses `D:\StoryStudio`, install and start with the root launchers 
 | `StoryStudioWorker.exe` | background export helper for both engines (no window) |
 | `bin\ffmpeg.exe`, `bin\ffprobe.exe` | bundled FFmpeg (checksum-verified official build, see `provenance\`) |
 | `projects\`, `exports\` | your work; new exports never overwrite existing files |
+| `recovery\` | auto-saved copies of unsaved work, offered after a crash (see docs\auto-save.md) |
 | `MANIFEST.json`, `SHA256SUMS.txt`, `BUILD-REPORT.md` | what is inside and how it was tested |
 
 ## Needs

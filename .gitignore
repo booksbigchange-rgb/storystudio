@@ -39,3 +39,6 @@ dist/
 artifacts/
 *.spec
 !packaging/*.spec
+
+# Auto-save journals (crash recovery)
+recovery/

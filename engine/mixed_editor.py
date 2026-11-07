@@ -88,6 +88,8 @@ class MixedEditor:
         root.bind('<Control-z>', lambda _: self.undo())
         root.bind('<Control-y>', lambda _: self.redo())
         self.poll_id = root.after(100, self.poll)
+        import recovery
+        self.autosave = recovery.Autosaver(root, 'mixed', lambda: (self.doc, self.path, self.dirty, root.title()))
 
     def selected(self):
         choice = self.items.curselection()

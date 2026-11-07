@@ -81,6 +81,12 @@ class StudioCore:
         self.bind('<Control-o>', lambda _: self.open_project())
         self.bind('<Control-e>', lambda _: self.export_video())
         self.after(60, self.poll_events)
+        try:
+            import recovery                     # the unified studio's auto-save; absent in the standalone character build
+        except ImportError:
+            self.autosave = None
+        else:
+            self.autosave = recovery.Autosaver(self, 'cartoon', lambda: (self.document, self.project_path, self.dirty, self.title()))
         if auto_preview:
             self.after(300, self.request_preview)
 

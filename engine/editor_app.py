@@ -73,6 +73,10 @@ class EditorApp(base.StoryStudioApp):
         root.bind("<Control-y>", lambda _e: self.redo())
         root.bind("<Control-s>", lambda _e: self.save())
         self._poll_events()
+        import recovery
+        self.autosave = recovery.Autosaver(root, "documentary", lambda: (
+            {"version": 5, "format": self.output_format, "scenes": self.scenes, "audio": self.audio, "music": self.music},
+            self.project_path, self.dirty, root.title()))
 
     def build(self):
         frame = ttk.Frame(self.root, padding=12)
